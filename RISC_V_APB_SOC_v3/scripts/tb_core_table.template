@@ -1,0 +1,275 @@
+`timescale 1ns/1ps
+
+// =====================================================================
+// @@TITLE@@  (core PIPELINE 5 tang, chi test riscv_core - khong co APB/SoC)
+//
+//  FILE NAY DUOC SINH TU DONG boi scripts/gen_core_tests.py - dung sua tay.
+//
+//  Moi chuong trinh duoc chay 3 lan voi 3 kieu bo nho du lieu:
+//     mode 0: tra loi ngay                  (mem_ready = mem_valid)
+//     mode 1: tre co dinh 3 chu ky          (kiem tra stall APB)
+//     mode 2: tre ngau nhien 0..3 chu ky    (giong ngoai vi cham/nhanh xen ke)
+//
+//  Cac kiem tra:
+//     1. Gia tri cuoi cung cua x1..x31 va x0 == 0         (mo hinh tham chieu Python)
+//     2. Noi dung RAM cuoi cung                            (store sai duong khong duoc ghi)
+//     3. THU TU + DIA CHI + DU LIEU cua tung giao dich bus (khong co giao dich thua/thieu)
+//     4. PC dung yen o chu ky sau khi debug_stall = 1
+//     5. Trong luc APB ban (mem_valid & ~mem_ready): dia chi/du lieu/huong khong duoc doi
+//     6. mode 0: khong co chu ky ban; mode 1: so chu ky ban == 3 x so giao dich
+//     7. debug_pc / instr_addr / mem_valid / mem_write khong bi X sau reset
+// =====================================================================
+module @@MODULE@@;
+
+    localparam integer NT    = @@NT@@;     // so chuong trinh
+    localparam integer MAXI  = 128;        // so lenh toi da / chuong trinh
+    localparam integer MAXTX = 256;        // so giao dich bus toi da / chuong trinh
+    localparam [31:0]  NOP   = 32'h0000_0013;
+
+    logic clk   = 1'b0;
+    logic reset = 1'b1;
+
+    logic [31:0] instr_addr, instruction;
+    logic        mem_valid, mem_write;
+    logic [31:0] mem_addr, mem_wdata, mem_rdata;
+    logic        mem_ready;
+    logic [31:0] debug_pc, debug_alu_result;
+    logic        debug_stall;
+
+    riscv_core dut (
+        .clk(clk), .reset(reset),
+        .instr_addr(instr_addr), .instruction(instruction),
+        .mem_valid(mem_valid), .mem_write(mem_write),
+        .mem_addr(mem_addr), .mem_wdata(mem_wdata),
+        .mem_rdata(mem_rdata), .mem_ready(mem_ready),
+        .debug_pc(debug_pc), .debug_alu_result(debug_alu_result),
+        .debug_stall(debug_stall)
+    );
+
+    always #5 clk = ~clk;
+
+    // ---------------------------------------------------------------
+    // Bang chuong trinh + ket qua mong doi (do mo hinh Python tinh)
+    // ---------------------------------------------------------------
+    logic [31:0] prog_mem  [0:NT*MAXI-1];
+    logic [31:0] exp_reg   [0:NT*32-1];
+    logic [31:0] exp_mem   [0:NT*64-1];
+    logic        exp_tx_w  [0:NT*MAXTX-1];
+    logic [31:0] exp_tx_a  [0:NT*MAXTX-1];
+    logic [31:0] exp_tx_d  [0:NT*MAXTX-1];
+    logic [31:0] halt_pc_t [0:NT-1];
+    integer      ntx_t     [0:NT-1];
+    string       pname     [0:NT-1];
+
+    task P(input integer t, input integer i, input [31:0] w);
+        prog_mem[t*MAXI + i] = w;
+    endtask
+    task E(input integer t, input integer r, input [31:0] v);
+        exp_reg[t*32 + r] = v;
+    endtask
+    task W(input integer t, input integer k, input [31:0] v);
+        exp_mem[t*64 + k] = v;
+    endtask
+    task X(input integer t, input integer i, input w, input [31:0] a, input [31:0] d);
+        exp_tx_w[t*MAXTX + i] = w;
+        exp_tx_a[t*MAXTX + i] = a;
+        exp_tx_d[t*MAXTX + i] = d;
+    endtask
+
+    // ---------------------------------------------------------------
+    // ROM lenh
+    // ---------------------------------------------------------------
+    integer cur = 0;
+    assign instruction = (instr_addr[31:9] == 23'd0) ? prog_mem[cur*MAXI + instr_addr[8:2]] : NOP;
+
+    // ---------------------------------------------------------------
+    // RAM du lieu co wait state
+    // ---------------------------------------------------------------
+    logic [31:0] ram [0:255];
+    integer      mode      = 0;
+    integer      cur_wait  = 0;
+    integer      wait_cnt  = 0;
+    logic [15:0] lfsr      = 16'hACE1;
+
+    assign mem_rdata = ram[mem_addr[9:2]];
+    assign mem_ready = mem_valid && (wait_cnt >= cur_wait);
+
+    always @(posedge clk) begin
+        if (reset) begin
+            wait_cnt <= 0;
+            cur_wait <= (mode == 1) ? 3 : 0;
+        end else begin
+            if (mem_valid && !mem_ready) wait_cnt <= wait_cnt + 1;
+            else                         wait_cnt <= 0;
+
+            if (!mem_valid || mem_ready) begin      // chon do tre cho giao dich ke tiep
+                cur_wait <= (mode == 0) ? 0 : (mode == 1) ? 3 : {30'd0, lfsr[1:0]};
+                lfsr     <= {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+            end
+
+            if (mem_valid && mem_write && mem_ready)
+                ram[mem_addr[9:2]] <= mem_wdata;    // ghi dung 1 lan, luc bo nho san sang
+        end
+    end
+
+    // ---------------------------------------------------------------
+    // Giam sat
+    // ---------------------------------------------------------------
+    integer errors      = 0;
+    integer tx_n        = 0;
+    integer busy_cycles = 0;
+    logic   running     = 1'b0;
+
+    logic [31:0] pc_prev, ma_prev, md_prev;
+    logic        stall_prev, busy_prev, mw_prev;
+    logic        busy_now;
+    integer      xi;
+
+    always @(posedge clk) begin
+        busy_now = mem_valid && !mem_ready;
+        if (running) begin
+            // 4. PC khong doi o suon clock ngay sau chu ky debug_stall = 1
+            if (stall_prev && debug_pc !== pc_prev) begin
+                $display("  LOI  [%0t] PC doi 0x%h -> 0x%h trong luc stall", $time, pc_prev, debug_pc);
+                errors = errors + 1;
+            end
+            // 5. giao dich bus phai on dinh khi chua xong
+            if (busy_prev && (mem_addr !== ma_prev || mem_wdata !== md_prev || mem_write !== mw_prev)) begin
+                $display("  LOI  [%0t] giao dich bus doi khi chua hoan tat (addr 0x%h->0x%h)", $time, ma_prev, mem_addr);
+                errors = errors + 1;
+            end
+            if (busy_now) busy_cycles = busy_cycles + 1;
+
+            // 3. moi giao dich hoan tat phai khop thu tu / dia chi / du lieu mong doi
+            if (mem_valid && mem_ready) begin
+                if (tx_n >= ntx_t[cur]) begin
+                    $display("  LOI  [%0t] giao dich THUA: %s addr=0x%h", $time, mem_write ? "WRITE" : "READ", mem_addr);
+                    errors = errors + 1;
+                end else begin
+                    xi = cur*MAXTX + tx_n;
+                    if (mem_write !== exp_tx_w[xi] || mem_addr !== exp_tx_a[xi] ||
+                        (mem_write && mem_wdata !== exp_tx_d[xi])) begin
+                        $display("  LOI  giao dich #%0d: co %s addr=0x%h data=0x%h, mong doi %s addr=0x%h data=0x%h",
+                                 tx_n, mem_write ? "WRITE" : "READ ", mem_addr, mem_wdata,
+                                 exp_tx_w[xi] ? "WRITE" : "READ ", exp_tx_a[xi], exp_tx_d[xi]);
+                        errors = errors + 1;
+                    end
+                end
+                tx_n = tx_n + 1;
+            end
+        end
+        pc_prev    <= debug_pc;
+        stall_prev <= debug_stall;
+        ma_prev    <= mem_addr;
+        md_prev    <= mem_wdata;
+        mw_prev    <= mem_write;
+        busy_prev  <= busy_now;
+    end
+
+    // 7. khong co X tren cac tin hieu dieu khien quan trong
+    always @(negedge clk) begin
+        if (running && $isunknown({debug_pc, instr_addr, mem_valid, mem_write})) begin
+            $display("  LOI  [%0t] tin hieu dieu khien bi X (pc=%h valid=%b write=%b)", $time, debug_pc, mem_valid, mem_write);
+            errors = errors + 1;
+        end
+    end
+
+    // ---------------------------------------------------------------
+    // Chay 1 chuong trinh o 1 mode, cham diem
+    // ---------------------------------------------------------------
+    task automatic run_case(input integer t, input integer md);
+        integer to, r, k, errs0;
+        logic [31:0] got;
+        begin
+            errs0 = errors;
+            cur   = t;
+            mode  = md;
+            for (k = 0; k < 256; k = k + 1) ram[k] = k * 32'h01000193 + 32'hCAFE0000;
+            tx_n = 0;  busy_cycles = 0;  running = 1'b0;
+
+            reset = 1'b1;
+            // Register file KHONG co reset (giong phan cung that) -> xoa tay truoc moi lan chay
+            for (r = 0; r < 32; r = r + 1) dut.decode.register_file.reg_file[r] = 32'd0;
+            repeat (3) @(posedge clk);
+            #1 reset = 1'b0;
+            running = 1'b1;
+
+            to = 0;
+            while (debug_pc !== halt_pc_t[t] && to < 30000) begin
+                @(posedge clk);
+                to = to + 1;
+            end
+            if (to >= 30000) begin
+                $display("  LOI  TIMEOUT: PC = 0x%h, chua toi lenh halt 0x%h", debug_pc, halt_pc_t[t]);
+                errors = errors + 1;
+            end
+            repeat (80) @(posedge clk);          // cho cac lenh cuoi ra khoi pipeline
+            #1;
+            running = 1'b0;
+
+            // 1. thanh ghi
+            got = dut.decode.register_file.reg_file[0];
+            if (got !== 32'd0) begin
+                $display("  LOI  x0 = 0x%08h (phai bang 0)", got);
+                errors = errors + 1;
+            end
+            for (r = 1; r < 32; r = r + 1) begin
+                got = dut.decode.register_file.reg_file[r];
+                if (got !== exp_reg[t*32 + r]) begin
+                    $display("  LOI  x%0d = 0x%08h, mong doi 0x%08h", r, got, exp_reg[t*32 + r]);
+                    errors = errors + 1;
+                end
+            end
+            // 2. bo nho
+            for (k = 0; k < 64; k = k + 1) begin
+                if (ram[k] !== exp_mem[t*64 + k]) begin
+                    $display("  LOI  ram[%0d] = 0x%08h, mong doi 0x%08h", k, ram[k], exp_mem[t*64 + k]);
+                    errors = errors + 1;
+                end
+            end
+            // 3. so giao dich
+            if (tx_n !== ntx_t[t]) begin
+                $display("  LOI  so giao dich bus = %0d, mong doi %0d", tx_n, ntx_t[t]);
+                errors = errors + 1;
+            end
+            // 6. so chu ky ban
+            if (md == 0 && busy_cycles !== 0) begin
+                $display("  LOI  mode 0 nhung co %0d chu ky ban", busy_cycles);
+                errors = errors + 1;
+            end
+            if (md == 1 && busy_cycles !== 3 * tx_n) begin
+                $display("  LOI  mode 1: %0d chu ky ban, mong doi %0d (=3 x %0d giao dich)", busy_cycles, 3 * tx_n, tx_n);
+                errors = errors + 1;
+            end
+
+            $display("  [%0d] %-34s mode %0d : %0d giao dich, %0d chu ky ban -> %s",
+                     t, pname[t], md, tx_n, busy_cycles, (errors == errs0) ? "OK" : "LOI");
+        end
+    endtask
+
+    // ---------------------------------------------------------------
+    // Chuong trinh chinh
+    // ---------------------------------------------------------------
+    integer ti, mi;
+    initial begin
+        for (ti = 0; ti < NT*MAXI; ti = ti + 1) prog_mem[ti] = NOP;
+        for (ti = 0; ti < NT*32;   ti = ti + 1) exp_reg[ti]  = 32'd0;
+        for (ti = 0; ti < NT*64;   ti = ti + 1) exp_mem[ti]  = (ti % 64) * 32'h01000193 + 32'hCAFE0000;
+        for (ti = 0; ti < NT*MAXTX; ti = ti + 1) begin
+            exp_tx_w[ti] = 1'b0;  exp_tx_a[ti] = 32'd0;  exp_tx_d[ti] = 32'd0;
+        end
+
+@@TABLE@@
+
+        for (ti = 0; ti < NT; ti = ti + 1)
+            for (mi = 0; mi < 3; mi = mi + 1)
+                run_case(ti, mi);
+
+        $display("==============================");
+        if (errors == 0) $display("@@TITLE@@ PASSED  (%0d chuong trinh x 3 mode)", NT);
+        else             $display("@@TITLE@@ FAILED  (%0d loi)", errors);
+        $display("==============================");
+        $finish;
+    end
+
+endmodule

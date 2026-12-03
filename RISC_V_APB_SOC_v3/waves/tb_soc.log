@@ -1,0 +1,68 @@
+Vivado XSim 2026.1 - behavioral simulation of tb_soc
+Bracketed timestamps are in ps.
+
+[145000] APB WRITE addr=0x100 wdata=0x000000a5  (PC=0x01c)
+[145000] GPIO_OUT = 0x000000a5
+[175000] APB READ  addr=0x100 rdata=0x0000003c  (PC=0x01c)
+[215000] APB WRITE addr=0x100 wdata=0x0000003c  (PC=0x024)
+[215000] GPIO_OUT = 0x0000003c
+[255000] APB WRITE addr=0x300 wdata=0x00000014  (PC=0x02c)
+[295000] APB WRITE addr=0x308 wdata=0x00000003  (PC=0x034)
+[355000] APB WRITE addr=0x200 wdata=0x00000048  (PC=0x03c)
+[405000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[495000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[505000] timer_irq = 1
+[585000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[675000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[765000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[855000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[945000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[1035000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[1125000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[1215000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[1305000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x03c)
+[1315000] UART nhan: 'H' (0x48)
+[1395000] APB READ  addr=0x204 rdata=0x00000000  (PC=0x03c)
+[1475000] APB WRITE addr=0x200 wdata=0x00000049  (PC=0x04c)
+[1525000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[1615000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[1705000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[1795000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[1885000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[1975000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[2065000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[2155000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[2245000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[2335000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[2425000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x04c)
+[2435000] UART nhan: 'I' (0x49)
+[2515000] APB READ  addr=0x204 rdata=0x00000000  (PC=0x04c)
+[2595000] APB WRITE addr=0x200 wdata=0x00000021  (PC=0x05c)
+[2645000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[2735000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[2825000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[2915000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[3005000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[3095000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[3185000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[3275000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[3365000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[3455000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[3545000] APB READ  addr=0x204 rdata=0x00000001  (PC=0x05c)
+[3555000] UART nhan: '!' (0x21)
+[3635000] APB READ  addr=0x204 rdata=0x00000000  (PC=0x05c)
+[3685000] APB READ  addr=0x30c rdata=0x00000001  (PC=0x064)
+[3735000] APB WRITE addr=0x308 wdata=0x00000000  (PC=0x070)
+[3735000] timer_irq = 0
+[3775000] APB WRITE addr=0x30c wdata=0x00000001  (PC=0x078)
+[3815000] APB WRITE addr=0x100 wdata=0x000000ff  (PC=0x080)
+[3815000] GPIO_OUT = 0x000000ff
+PASS GPIO : 0xA5 -> 0x3C -> 0xFF
+PASS UART : "HI!"
+PASS TIMER: irq len roi xoa duoc
+PASS STALL: 212 chu ky stall, PC dung yen dung nhip
+PASS WAIT : 39 giao dich UART, moi giao dich cho dung 2 chu ky (PREADY=0)
+==============================
+SOC TEST PASSED
+==============================
+$finish called at time : 4015 ns : File "tb/tb_soc.sv" Line 189

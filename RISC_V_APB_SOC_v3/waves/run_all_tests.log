@@ -1,0 +1,21 @@
+Vivado XSim 2026.1 - behavioral testbench regression
+
+================ TOM TAT ================
+testbench              PASSED FAIL/LOI    ket qua
+tb_soc                      1        0       PASS
+tb_core_full                1        0       PASS
+tb_core_random              1        0       PASS
+tb_alu                      1        0       PASS
+tb_alu_edge                 1        0       PASS
+tb_control_unit             1        0       PASS
+tb_extend                   1        0       PASS
+tb_hazard_unit              1        0       PASS
+tb_pc                       1        0       PASS
+tb_regfile                  1        0       PASS
+tb_apb_decoder              5        0       PASS
+tb_apb_master               6        0       PASS
+tb_gpio                     3        0       PASS
+tb_gpio_pattern             1        0       PASS
+tb_timer                    5        0       PASS
+tb_uart                     3        0       PASS
+16/16 testbench PASS
